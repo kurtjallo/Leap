@@ -16,10 +16,10 @@ import {
 import { supabase } from './lib/supabase'
 import { useAction } from './useAction'
 import { useGroupSnapshot } from './useGroupSnapshot'
-import { Arrow, Mark } from './ui'
+import { Arrow, DEMO_CODE, Mark } from './ui'
 
-type Props = { groupId: string; me: string; onLeave: () => void }
-type Ctx = { snap: GroupSnapshot; me: string; reload: () => Promise<void> }
+type Props = { groupId: string; me: string; onLeave: () => void; onStartOwn: () => void }
+type Ctx = { snap: GroupSnapshot; me: string; reload: () => Promise<void>; goTo: (tab: Tab) => void }
 
 const TABS = [
   { id: 'today', label: 'Today', icon: <path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z" /> },
@@ -29,7 +29,7 @@ const TABS = [
 ] as const
 type Tab = (typeof TABS)[number]['id']
 
-export function GroupScreen({ groupId, me, onLeave }: Props) {
+export function GroupScreen({ groupId, me, onLeave, onStartOwn }: Props) {
   const { state, reload } = useGroupSnapshot(groupId)
   const burst = useNewCompletionBurst(state.status === 'ready' ? state.snap : null)
   const [tab, setTab] = useState<Tab>('today')
@@ -45,7 +45,13 @@ export function GroupScreen({ groupId, me, onLeave }: Props) {
       </main>
     )
 
-  const ctx = { snap: state.snap, me, reload }
+  const goTo = (next: Tab) => {
+    setTab(next)
+    window.scrollTo({ top: 0 })
+    // Arriving at Lists from a prompt means "add something", so put the cursor there.
+    if (next === 'lists') requestAnimationFrame(() => document.getElementById('add-item')?.focus())
+  }
+  const ctx = { snap: state.snap, me, reload, goTo }
   // Every tab stays mounted so drafts and realtime updates survive switching.
   return (
     <>
@@ -59,6 +65,14 @@ export function GroupScreen({ groupId, me, onLeave }: Props) {
           <h1 className="topbar-title">{state.snap.group.name}</h1>
           <span className="topbar-spacer" />
         </header>
+        {state.snap.group.invite_code === DEMO_CODE && (
+          <div className="demo-banner">
+            <p>This is a demo group. It resets every night.</p>
+            <button className="pill accent" onClick={onStartOwn}>
+              Start my own group
+            </button>
+          </div>
+        )}
         <div hidden={tab !== 'today'}>
           <Today {...ctx} />
         </div>
@@ -115,11 +129,9 @@ function PageHead({ title, sub }: { title: string; sub: string }) {
   )
 }
 
-function Members({ snap, me }: Ctx) {
+/** Copies the group's invite link and flags it as copied for a moment. */
+function useCopyInvite(code: string) {
   const [copied, setCopied] = useState(false)
-  const today = localDate()
-  const code = snap.group.invite_code
-
   const copy = async () => {
     const link = `${window.location.origin}${window.location.pathname}?code=${code}`
     try {
@@ -130,26 +142,36 @@ function Members({ snap, me }: Ctx) {
     setCopied(true)
     setTimeout(() => setCopied(false), 1500)
   }
+  return { copy, copied }
+}
+
+function Members({ snap, me }: Ctx) {
+  const today = localDate()
+  const code = snap.group.invite_code
+  const { copy, copied } = useCopyInvite(code)
 
   return (
     <section className="stack-lg">
       <PageHead title="Group" sub={`${snap.members.length} ${snap.members.length === 1 ? 'member' : 'members'}`} />
-      <div className="row-item invite">
-        <span className="square-icon" aria-hidden="true">
-          <Icon>
-            <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
-          </Icon>
-        </span>
-        <div className="row-text">
-          <p className="row-name">Invite friends</p>
-          <p className="row-meta">
-            Code <span className="invite-code">{code}</span>
-          </p>
+      {code !== DEMO_CODE && (
+        <div className="row-item invite">
+          <span className="square-icon" aria-hidden="true">
+            <Icon>
+              <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+            </Icon>
+          </span>
+          <div className="row-text">
+            <p className="row-name">Invite friends</p>
+            <p className="row-meta">
+              {snap.members.length < 2 ? 'You need at least one friend to play. ' : ''}Code{' '}
+              <span className="invite-code">{code}</span>
+            </p>
+          </div>
+          <button className="pill soft" onClick={copy} aria-label="Copy invite link">
+            {copied ? 'Copied!' : 'Copy link'}
+          </button>
         </div>
-        <button className="pill soft" onClick={copy} aria-label="Copy invite link">
-          {copied ? 'Copied!' : 'Copy link'}
-        </button>
-      </div>
+      )}
       <div>
         <h3 className="section-title">Members</h3>
         <ul className="rows">
@@ -173,102 +195,158 @@ function Members({ snap, me }: Ctx) {
   )
 }
 
-function Today({ snap, me, reload }: Ctx) {
+function Today({ snap, me, reload, goTo }: Ctx) {
   const today = localDate()
   const prompt = todayPrompt(snap, today)
   const todays = assignmentsOn(snap, today)
-  const generate = useAction()
-
-  if (!prompt || todays.length === 0) {
-    const fearCount = snap.items.filter((i) => i.is_active).length
-    return (
-      <section className="stack-lg">
-        <PageHead title="Today" sub={`${monthDay(today)} · Nobody has dared yet today.`} />
-        <div className="today card stack">
-          <div className="hero-tile" aria-hidden="true">
-            <Mark />
-          </div>
-          <div className="stack-xs">
-            <h3 className="card-title">Deal today's dares</h3>
-            <p className="sub">
-              {prompt
-                ? "Nobody had a list when today's dares went out. Add fears in Lists, then deal again."
-                : 'Each friend picks one fear from your list. You find out what you got.'}
-            </p>
-          </div>
-          <div className="helper-row">
-            <span className="dot-label">
-              {fearCount} {fearCount === 1 ? 'fear' : 'fears'} listed
-            </span>
-            <span className="small muted">No need to decide anything now</span>
-          </div>
-          <button
-            className="btn primary"
-            disabled={generate.busy || fearCount === 0}
-            onClick={() =>
-              void generate.run(async () => {
-                const res = await supabase.rpc('generate_daily_prompt', { p_group_id: snap.group.id, p_date: today })
-                await reload()
-                return res
-              })
-            }
-          >
-            {generate.busy ? 'Dealing…' : "Generate today's dare"} {!generate.busy && <Arrow />}
-          </button>
-          {fearCount === 0 && <p className="muted">Add at least one fear in Lists first.</p>}
-          {generate.error && <p className="error">{generate.error}</p>}
-        </div>
-      </section>
-    )
-  }
-
   const dare = myDare(snap, me, today)
   const pick = myPick(snap, me, today)
+  const myItems = snap.items.filter((i) => i.user_id === me && i.is_active).length
+  const groupItems = snap.items.filter((i) => i.is_active).length
+  // Before the picks go out, anyone can send them once the group has a list. After, a late
+  // joiner gets their own dare from the same RPC, which needs something on their own list.
+  const canGetDare = prompt ? myItems > 0 : groupItems > 0
+  const { copy, copied } = useCopyInvite(snap.group.invite_code)
+  const generate = useAction()
+  const getDare = () =>
+    void generate.run(async () => {
+      const res = await supabase.rpc('generate_daily_prompt', { p_group_id: snap.group.id, p_date: today })
+      await reload()
+      return res
+    })
+
+  const steps = [
+    {
+      done: myItems >= 3,
+      label: "Add 3 things you're putting off",
+      detail: `${Math.min(myItems, 3)} of 3 added`,
+      action: { label: 'Add', onClick: () => goTo('lists') },
+    },
+    {
+      done: snap.members.length >= 2,
+      label: 'Invite at least one friend',
+      detail: 'Friends pick your dares',
+      action: { label: copied ? 'Copied!' : 'Copy link', onClick: () => void copy() },
+    },
+    {
+      done: !!dare,
+      label: "Get today's dare",
+      detail: canGetDare ? 'A friend picks from your list' : 'Add something to your list first',
+      action: { label: generate.busy ? 'Getting…' : 'Get it', onClick: getDare, disabled: !canGetDare || generate.busy },
+    },
+  ]
+  const showChecklist = !steps.every((step) => step.done)
   const itemTitle = (a: Assignment) => snap.items.find((i) => i.id === a.fear_item_id)?.title ?? 'a dare'
 
   return (
     <section className="stack-lg">
-      <PageHead title="Today" sub={`${monthDay(prompt.prompt_date)} · Today's dares are out.`} />
+      <PageHead title="Today" sub={`${monthDay(today)} · ${prompt ? "Today's dares are out." : "Today's dares haven't gone out yet."}`} />
+
+      {showChecklist && (
+        <div className="card checklist" aria-label="Get started">
+          <div className="checklist-head">
+            <h3 className="card-title">Get started</h3>
+            <span className="small muted">{steps.filter((step) => step.done).length} of 3 done</span>
+          </div>
+          <ol>
+            {steps.map((step) => (
+              <li key={step.label} className={step.done ? 'done' : undefined}>
+                <span className="check" aria-label={step.done ? 'Done' : 'Not done'}>
+                  {step.done && (
+                    <Icon>
+                      <path d="M5 12.5l4.5 4.5L19 7.5" />
+                    </Icon>
+                  )}
+                </span>
+                <div className="row-text">
+                  <p className="row-name">{step.label}</p>
+                  {!step.done && <p className="row-meta">{step.detail}</p>}
+                </div>
+                {!step.done && (
+                  <button className="pill accent" onClick={step.action.onClick} disabled={step.action.disabled}>
+                    {step.action.label}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ol>
+          {generate.error && <p className="error">{generate.error}</p>}
+        </div>
+      )}
+
       <div className="stack">
         <h3 className="section-title banner">Your dare</h3>
         {dare ? (
-          <DareCard key={dare.id} snap={snap} me={me} reload={reload} dare={dare} />
+          <DareCard key={dare.id} snap={snap} me={me} reload={reload} goTo={goTo} dare={dare} />
         ) : (
-          <div className="card muted">
-            {snap.items.some((i) => i.user_id === me)
-              ? "You added your list after today's dares went out. A friend picks for you tomorrow."
-              : 'Your list was empty, so nobody could pick for you today. Add a fear in Lists for tomorrow.'}
+          <div className="today card stack">
+            {!prompt ? (
+              <div className="stack-xs">
+                <h3 className="card-title">Today's dares haven't gone out yet</h3>
+                <p className="sub">
+                  {groupItems === 0 ? 'First add something to your list. Then send' : 'Send'} them out and everyone gets one
+                  thing from their own list, picked by a friend.
+                </p>
+              </div>
+            ) : myItems > 0 ? (
+              <div className="stack-xs">
+                <h3 className="card-title">You joined after today's picks. Get yours now.</h3>
+                <p className="sub">The universe picks one thing from your list for today. Tomorrow a friend picks.</p>
+              </div>
+            ) : (
+              <div className="stack-xs">
+                <h3 className="card-title">Add something you're putting off to get a dare</h3>
+                <p className="sub">Today's picks already went out. Add to your list and you can get one now.</p>
+              </div>
+            )}
+            {prompt && myItems === 0 ? (
+              <button className="btn primary" onClick={() => goTo('lists')}>
+                Add to my list <Arrow />
+              </button>
+            ) : !prompt && groupItems === 0 ? (
+              <button className="btn primary" onClick={() => goTo('lists')}>
+                Add to my list <Arrow />
+              </button>
+            ) : (
+              <button className="btn primary" disabled={generate.busy} onClick={getDare}>
+                {generate.busy ? 'Getting…' : prompt ? 'Get my dare' : "Send out today's dares"} {!generate.busy && <Arrow />}
+              </button>
+            )}
+            {!showChecklist && generate.error && <p className="error">{generate.error}</p>}
           </div>
         )}
       </div>
-      <div className="stack">
-        <h3 className="section-title">Everyone's dares</h3>
-        {pick && (
-          <p className="you-picked">
-            You picked for <b>{nameOf(snap, pick.assignee_id)}</b>: {itemTitle(pick)}
-          </p>
-        )}
-        <ul className="rows picks">
-          {todays.map((a) => {
-            const done = a.status === 'completed'
-            return (
-              <li key={a.id} className="row-item">
-                <Avatar id={a.assignee_id} name={nameOf(snap, a.assignee_id)} />
-                <div className="row-text">
-                  <p className="row-name">
-                    {nameOf(snap, a.assignee_id)}
-                    <span className="row-aside"> · picked by {a.picker_id ? nameOf(snap, a.picker_id) : 'the universe'}</span>
-                  </p>
-                  <p className="row-title">{itemTitle(a)}</p>
-                </div>
-                <span className={done ? 'status done' : 'status'} aria-label={a.status}>
-                  {done ? '✓ Done' : 'Pending'}
-                </span>
-              </li>
-            )
-          })}
-        </ul>
-      </div>
+
+      {todays.length > 0 && (
+        <div className="stack">
+          <h3 className="section-title">Everyone's dares</h3>
+          {pick && (
+            <p className="you-picked">
+              You picked for <b>{nameOf(snap, pick.assignee_id)}</b>: {itemTitle(pick)}
+            </p>
+          )}
+          <ul className="rows picks">
+            {todays.map((a) => {
+              const done = a.status === 'completed'
+              return (
+                <li key={a.id} className="row-item">
+                  <Avatar id={a.assignee_id} name={nameOf(snap, a.assignee_id)} />
+                  <div className="row-text">
+                    <p className="row-name">
+                      {a.assignee_id === me ? 'You' : nameOf(snap, a.assignee_id)}
+                      <span className="row-aside"> · picked by {a.picker_id ? nameOf(snap, a.picker_id) : 'the universe'}</span>
+                    </p>
+                    <p className="row-title">{itemTitle(a)}</p>
+                  </div>
+                  <span className={done ? 'status done' : 'status'} aria-label={a.status}>
+                    {done ? '✓ Done' : 'Not yet'}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
     </section>
   )
 }
@@ -302,7 +380,7 @@ function DareCard({ snap, me, reload, dare }: Ctx & { dare: Assignment }) {
     <article className={done ? 'dare listing flip done' : 'dare listing flip'}>
       <div className="visual" style={{ '--glow': GLOW[level - 1] } as CSSProperties}>
         <span className="badge">
-          <span className="spark">✦</span> {picker ? `${picker} picked for you` : 'The universe picked'}
+          <span className="spark">✦</span> {picker ? `${picker} picked for you` : 'The universe picked for you'}
         </span>
         {done && <span className="badge good">✓ Done</span>}
         <Mark className="visual-mark" />
@@ -314,7 +392,7 @@ function DareCard({ snap, me, reload, dare }: Ctx & { dare: Assignment }) {
           <p className="sub">From your list</p>
         </div>
         <div className="stats">
-          <Stat value={item ? `${item.difficulty}/5` : '–'} label="Difficulty" />
+          <Stat value={item ? `${item.difficulty}/5` : '–'} label="Avoiding" />
           <Stat value={<StreakCount n={streakFor(snap, me, localDate())} />} label="Streak" />
           <Stat value={picker ?? 'Universe'} label="Picked by" />
         </div>
@@ -327,7 +405,9 @@ function DareCard({ snap, me, reload, dare }: Ctx & { dare: Assignment }) {
               ? myProof
                 ? `“${myProof}”`
                 : 'Done, no words needed.'
-              : `You rated this ${item?.difficulty ?? '?'}/5 dread. ${picker ?? 'The universe'} thinks today's the day.`}
+              : `You said you're avoiding this ${item?.difficulty ?? '?'}/5. ${
+                  picker ? `${picker} thinks today's the day.` : 'No friend could pick in time, so the universe chose.'
+                }`}
           </p>
         </div>
         <div className="divider" />
@@ -337,14 +417,14 @@ function DareCard({ snap, me, reload, dare }: Ctx & { dare: Assignment }) {
             <span className="detail-day">{day}</span>
           </div>
           <div className="detail-main">
-            <p className="row-name">{done ? 'Done today' : 'Due tonight'}</p>
+            <p className="row-name">{done ? 'Done today' : 'Do it before midnight'}</p>
             {done ? (
-              <p className="row-meta">Cheers land in the feed.</p>
+              <p className="row-meta">Your group sees it in the feed.</p>
             ) : proving ? (
-              <p className="row-meta">Proof is optional.</p>
+              <p className="row-meta">Say how it went. Words are optional.</p>
             ) : (
               <button className="link-btn" onClick={() => setProving(true)}>
-                Done — prove it <Arrow />
+                I did it <Arrow />
               </button>
             )}
           </div>
@@ -358,7 +438,7 @@ function DareCard({ snap, me, reload, dare }: Ctx & { dare: Assignment }) {
                 rows={3}
                 value={proof}
                 onChange={(e) => setProof(e.target.value)}
-                placeholder="How did it go? (optional)"
+                placeholder="One line of proof, like: called them, booked for Friday"
                 aria-label="Proof"
               />
               <div className="compose-foot">
@@ -385,9 +465,9 @@ function DareCard({ snap, me, reload, dare }: Ctx & { dare: Assignment }) {
           <h2 id="dare-done-title" className="title">
             Dare done
           </h2>
-          <p className="sub">Your group just saw it. Cheers will roll in on the feed.</p>
+          <p className="sub">Your group just saw it in the feed. Their cheers show up there.</p>
           <button className="btn primary compact" onClick={() => setCelebrating(false)} autoFocus>
-            Back to dares
+            Back to Today
           </button>
         </Sheet>
       )}
@@ -420,20 +500,23 @@ function Stat({ value, label }: { value: ReactNode; label: string }) {
   )
 }
 
-function Feed({ snap, me, reload }: Ctx) {
+function Feed({ snap, me, reload, goTo }: Ctx) {
   const entries = feed(snap, me)
   return (
     <section className="stack-lg">
-      <PageHead title="Feed" sub="Every dare your group finished." />
+      <PageHead title="Feed" sub="Every dare your group finished. Tap Cheer to hype a friend." />
       {entries.length === 0 ? (
-        <div className="empty">
-          <p className="card-title">Nothing yet</p>
-          <p className="sub">Be the first to do your dare.</p>
+        <div className="empty stack">
+          <p className="card-title">Nothing here yet</p>
+          <p className="sub">When someone finishes their dare, it shows up here and friends can cheer.</p>
+          <button className="btn" onClick={() => goTo('today')}>
+            See today's dare
+          </button>
         </div>
       ) : (
         <ul className="rows feed">
           {entries.map((e) => (
-            <FeedItem key={e.completion.id} entry={e} snap={snap} me={me} reload={reload} />
+            <FeedItem key={e.completion.id} entry={e} snap={snap} me={me} reload={reload} goTo={goTo} />
           ))}
         </ul>
       )}
@@ -463,9 +546,11 @@ function FeedItem({ entry, snap, me, reload }: Ctx & { entry: FeedEntry }) {
       <div className="row-text stack-sm">
         <div>
           <p className="row-name">
-            <b>{entry.assigneeName}</b> just did <b className="row-title">{entry.title}</b>
+            <b>{entry.isMine ? 'You' : entry.assigneeName}</b> did <b className="row-title">{entry.title}</b>
           </p>
-          <p className="row-meta">picked by {entry.pickerName ?? 'the universe'}</p>
+          <p className="row-meta">
+            picked by {entry.pickerName ?? 'the universe'} · {timeAgo(entry.completion.created_at)}
+          </p>
         </div>
         {entry.completion.proof_text && <p className="proof">“{entry.completion.proof_text}”</p>}
         <button
@@ -486,11 +571,11 @@ function FeedItem({ entry, snap, me, reload }: Ctx & { entry: FeedEntry }) {
   )
 }
 
-function Lists({ snap, me, reload }: Ctx) {
+function Lists({ snap, me, reload, goTo }: Ctx) {
   const members = [...snap.members].sort((a, b) => Number(b.user_id === me) - Number(a.user_id === me))
   return (
     <section className="stack-lg">
-      <PageHead title="Lists" sub="One list each. Friends pick from yours." />
+      <PageHead title="Lists" sub="Everyone keeps a list of things they've been putting off. Friends pick from yours. You never pick your own." />
       {members.map((m) => {
         const items = snap.items.filter((i) => i.user_id === m.user_id && i.is_active)
         const mine = m.user_id === me
@@ -501,12 +586,12 @@ function Lists({ snap, me, reload }: Ctx) {
               <div className="row-text">
                 <h3 className="card-title">{mine ? 'Your list' : `${m.display_name}'s list`}</h3>
                 <p className="row-meta">
-                  {items.length} {items.length === 1 ? 'fear' : 'fears'}
+                  {items.length} {items.length === 1 ? 'thing' : 'things'}
                 </p>
               </div>
             </div>
             {items.length === 0 ? (
-              <p className="muted">{mine ? 'Nothing yet. What are you avoiding?' : 'Nothing yet.'}</p>
+              <p className="muted">{mine ? "Nothing yet. What have you been putting off?" : 'Nothing yet.'}</p>
             ) : (
               <ul className="items">
                 {items.map((i) => (
@@ -517,7 +602,7 @@ function Lists({ snap, me, reload }: Ctx) {
                 ))}
               </ul>
             )}
-            {mine && <AddItem snap={snap} me={me} reload={reload} />}
+            {mine && <AddItem snap={snap} me={me} reload={reload} goTo={goTo} />}
           </div>
         )
       })}
@@ -544,17 +629,24 @@ function AddItem({ snap, me, reload }: Ctx) {
 
   return (
     <form className="add stack" onSubmit={submit}>
-      <p className="eyebrow">Add a fear</p>
+      <label className="field-label" htmlFor="add-item">
+        Add something you're putting off
+      </label>
       <input
-        aria-label="New fear"
+        id="add-item"
         required
         maxLength={120}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder="Call my dentist"
+        placeholder="Call the dentist"
       />
-      <p className="eyebrow">How much dread?</p>
-      <div className="chips" role="radiogroup" aria-label="Dread">
+      <div>
+        <p className="field-label" id="avoid-label">
+          How much are you avoiding it?
+        </p>
+        <p className="small muted">1 = a little, 5 = a lot</p>
+      </div>
+      <div className="chips" role="radiogroup" aria-labelledby="avoid-label">
         {[1, 2, 3, 4, 5].map((n) => (
           <button
             key={n}
@@ -573,7 +665,6 @@ function AddItem({ snap, me, reload }: Ctx) {
           </button>
         ))}
       </div>
-      <p className="small muted">1 is a shrug. 5 is a cold sweat.</p>
       <button className="btn primary" disabled={add.busy || !title.trim()}>
         {add.busy ? 'Adding…' : 'Add to my list'} {!add.busy && <Arrow />}
       </button>
@@ -584,7 +675,7 @@ function AddItem({ snap, me, reload }: Ctx) {
 
 function Difficulty({ value }: { value: number }) {
   return (
-    <span className="difficulty" aria-label={`difficulty ${value}`} title={`difficulty ${value}`}>
+    <span className="difficulty" aria-label={`avoiding it ${value} of 5`} title={`Avoiding it ${value} of 5`}>
       {Array.from({ length: 5 }, (_, i) => (
         <span key={i} className={i < value ? 'pip on' : 'pip'} />
       ))}
@@ -664,6 +755,13 @@ function Burst() {
       ))}
     </div>
   )
+}
+
+function timeAgo(iso: string): string {
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)
+  if (days <= 0) return 'today'
+  if (days === 1) return 'yesterday'
+  return `${days} days ago`
 }
 
 function monthDay(date: string): string {

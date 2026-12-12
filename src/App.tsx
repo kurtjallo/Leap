@@ -3,15 +3,18 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase } from './lib/supabase'
 import { GroupScreen } from './GroupScreen'
 import { useAction } from './useAction'
-import { Arrow, Hero } from './ui'
+import { Arrow, DEMO_CODE, Hero } from './ui'
 
-type Screen = { kind: 'name' } | { kind: 'choose-group'; inviteCode?: string } | { kind: 'group'; groupId: string }
+type Screen =
+  | { kind: 'welcome' }
+  | { kind: 'choose-group'; inviteCode?: string; startOwn: boolean }
+  | { kind: 'group'; groupId: string }
 
 function screenFor(session: Session | null, params: URLSearchParams): Screen {
-  if (!session) return { kind: 'name' }
+  if (!session) return { kind: 'welcome' }
   const groupId = params.get('g')
   if (groupId) return { kind: 'group', groupId }
-  return { kind: 'choose-group', inviteCode: params.get('code') ?? undefined }
+  return { kind: 'choose-group', inviteCode: params.get('code') ?? undefined, startOwn: params.has('start') }
 }
 
 type Go = (params: Record<string, string>, opts?: { replace?: boolean }) => void
@@ -48,16 +51,30 @@ export function App() {
 
   const screen = screenFor(session, params)
   switch (screen.kind) {
-    case 'name':
-      return <NameScreen invited={params.has('code')} />
+    case 'welcome':
+      return <WelcomeScreen invited={params.has('code')} />
     case 'choose-group':
-      return <ChooseGroupScreen inviteCode={screen.inviteCode} go={go} />
+      return <ChooseGroupScreen key={String(screen.startOwn)} inviteCode={screen.inviteCode} startOwn={screen.startOwn} go={go} />
     case 'group':
-      return <GroupScreen key={screen.groupId} groupId={screen.groupId} me={session!.user.id} onLeave={() => go({})} />
+      return (
+        <GroupScreen
+          key={screen.groupId}
+          groupId={screen.groupId}
+          me={session!.user.id}
+          onLeave={() => go({})}
+          onStartOwn={() => go({ start: '1' })}
+        />
+      )
   }
 }
 
-function NameScreen({ invited }: { invited: boolean }) {
+const HOW_IT_WORKS = [
+  "List things you've been putting off.",
+  'Every morning a friend picks one for you. You never pick your own.',
+  'Do it, post proof, keep the group streak alive.',
+]
+
+function WelcomeScreen({ invited }: { invited: boolean }) {
   const [name, setName] = useState('')
   const { run, busy, error } = useAction()
 
@@ -68,22 +85,32 @@ function NameScreen({ invited }: { invited: boolean }) {
 
   return (
     <main className="onboard">
-      <Hero eyebrow="Your friends, your dares">What have you been putting off?</Hero>
+      <Hero>Your friends pick what you finally do.</Hero>
       <form className="sheet" onSubmit={submit}>
         <div className="grabber" />
-        <div className="sheet-head">
-          <h2 className="title">What should friends call you?</h2>
-          <p className="sub">
-            {invited ? "You've been invited. " : ''}You list what you're avoiding. Your friends pick which one you do
-            today.
-          </p>
-        </div>
+        <section className="section" aria-labelledby="how-title">
+          <h2 id="how-title" className="eyebrow">
+            How it works
+          </h2>
+          <ol className="steps">
+            {HOW_IT_WORKS.map((step, i) => (
+              <li key={i}>
+                <span className="step-num" aria-hidden="true">
+                  {i + 1}
+                </span>
+                {step}
+              </li>
+            ))}
+          </ol>
+        </section>
+        <div className="divider" />
         <label className="field">
-          <span className="eyebrow">Your name</span>
-          <input autoFocus required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="Kurt" />
+          <span className="field-label">What should friends call you?</span>
+          <input autoFocus required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="Your first name" />
         </label>
+        {invited && <p className="sub">A friend invited you. You'll join their group next.</p>}
         <button className="btn primary" disabled={busy || !name.trim()}>
-          {busy ? 'Joining…' : "Let's go"} {!busy && <Arrow />}
+          {busy ? 'Starting…' : 'Get started'} {!busy && <Arrow />}
         </button>
         {error && <p className="error">{error}</p>}
       </form>
@@ -91,21 +118,23 @@ function NameScreen({ invited }: { invited: boolean }) {
   )
 }
 
-function ChooseGroupScreen({ inviteCode, go }: { inviteCode?: string; go: Go }) {
+function ChooseGroupScreen({ inviteCode, startOwn, go }: { inviteCode?: string; startOwn: boolean; go: Go }) {
+  const [open, setOpen] = useState<'create' | 'join' | null>(startOwn ? 'create' : inviteCode ? 'join' : null)
   const [groupName, setGroupName] = useState('')
   const [code, setCode] = useState(inviteCode ?? '')
   const [mine, setMine] = useState<{ id: string; name: string }[]>([])
   const create = useAction()
   const join = useAction()
+  const demo = useAction()
 
   const joinWith = useCallback(
-    (value: string) =>
-      join.run(async () => {
+    (run: typeof join.run, value: string) =>
+      run(async () => {
         const res = await supabase.rpc('join_group', { p_code: value })
         if (!res.error) go({ g: res.data }, { replace: true })
         return res
       }),
-    [join.run, go],
+    [go],
   )
 
   // An invite link joins on arrival, once.
@@ -113,8 +142,8 @@ function ChooseGroupScreen({ inviteCode, go }: { inviteCode?: string; go: Go }) 
   useEffect(() => {
     if (!inviteCode || autoJoined.current) return
     autoJoined.current = true
-    void joinWith(inviteCode)
-  }, [inviteCode, joinWith])
+    void joinWith(join.run, inviteCode)
+  }, [inviteCode, joinWith, join.run])
 
   useEffect(() => {
     void supabase
@@ -135,26 +164,19 @@ function ChooseGroupScreen({ inviteCode, go }: { inviteCode?: string; go: Go }) 
 
   const submitJoin = (e: FormEvent) => {
     e.preventDefault()
-    void joinWith(code)
+    void joinWith(join.run, code)
   }
 
   return (
     <main className="onboard">
-      <Hero eyebrow="One list each, one dare a day">Who's daring you?</Hero>
+      <Hero eyebrow="Leap is played with friends">Pick a group to play in.</Hero>
       <div className="sheet">
         <div className="grabber" />
-        <div className="sheet-head">
-          <h2 className="title">Pick your group</h2>
-          <p className="sub">
-            {inviteCode && join.busy
-              ? `Joining ${inviteCode.toUpperCase()}…`
-              : 'Jump back in, join friends with a code, or start your own.'}
-          </p>
-        </div>
+        {inviteCode && join.busy && <p className="sub">Joining {inviteCode.toUpperCase()}…</p>}
 
         {mine.length > 0 && (
           <section className="section">
-            <h3 className="eyebrow">Your groups</h3>
+            <h2 className="eyebrow">Your groups</h2>
             <div className="group-list">
               {mine.map((g) => (
                 <button key={g.id} className="group-row" onClick={() => go({ g: g.id })}>
@@ -169,40 +191,72 @@ function ChooseGroupScreen({ inviteCode, go }: { inviteCode?: string; go: Go }) 
           </section>
         )}
 
-        <form className="section" onSubmit={submitJoin}>
-          <h3 className="eyebrow">Join with code</h3>
-          <input
-          aria-label="Invite code"
-          className="code-input"
-          required
-          maxLength={12}
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          placeholder="ABC234"
-          />
-          <button className="btn primary" disabled={join.busy || !code.trim()}>
-            {join.busy ? 'Joining…' : 'Join'} {!join.busy && <Arrow />}
-          </button>
-          {join.error && <p className="error">{join.error}</p>}
-        </form>
+        <section className="section">
+          {mine.length > 0 && <h2 className="eyebrow">Or start something new</h2>}
 
-        <div className="divider" />
+          <div className="choice recommended">
+            <span className="choice-badge">Recommended</span>
+            <h3 className="choice-title">See it in action</h3>
+            <p className="sub">Join a demo group with 5 friends already playing.</p>
+            <button className="btn primary" disabled={demo.busy} onClick={() => void joinWith(demo.run, DEMO_CODE)}>
+              {demo.busy ? 'Opening…' : 'Open the demo'} {!demo.busy && <Arrow />}
+            </button>
+            {demo.error && <p className="error">{demo.error}</p>}
+          </div>
 
-        <form className="section" onSubmit={submitCreate}>
-          <h3 className="eyebrow">Create a group</h3>
-          <input
-            aria-label="Group name"
-            required
-            maxLength={60}
-            value={groupName}
-            onChange={(e) => setGroupName(e.target.value)}
-            placeholder="Grindset"
-          />
-          <button className="btn soft" disabled={create.busy || !groupName.trim()}>
-            {create.busy ? 'Creating…' : 'Create'}
-          </button>
-          {create.error && <p className="error">{create.error}</p>}
-        </form>
+          <div className="choice">
+            <h3 className="choice-title">Start a group</h3>
+            <p className="sub">You'll get a link to send your friends.</p>
+            {open === 'create' ? (
+              <form className="stack" onSubmit={submitCreate}>
+                <input
+                  autoFocus
+                  aria-label="Group name"
+                  required
+                  maxLength={60}
+                  value={groupName}
+                  onChange={(e) => setGroupName(e.target.value)}
+                  placeholder="Name it, like Roommates"
+                />
+                <button className="btn" disabled={create.busy || !groupName.trim()}>
+                  {create.busy ? 'Creating…' : 'Create group'}
+                </button>
+                {create.error && <p className="error">{create.error}</p>}
+              </form>
+            ) : (
+              <button className="btn" onClick={() => setOpen('create')}>
+                Create a group
+              </button>
+            )}
+          </div>
+
+          <div className="choice">
+            <h3 className="choice-title">Join with a code</h3>
+            <p className="sub">A friend sent you one.</p>
+            {open === 'join' ? (
+              <form className="stack" onSubmit={submitJoin}>
+                <input
+                  autoFocus={!inviteCode}
+                  aria-label="Invite code"
+                  className="code-input"
+                  required
+                  maxLength={12}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="ABC234"
+                />
+                <button className="btn" disabled={join.busy || !code.trim()}>
+                  {join.busy ? 'Joining…' : 'Join group'}
+                </button>
+                {join.error && <p className="error">{join.error}</p>}
+              </form>
+            ) : (
+              <button className="btn" onClick={() => setOpen('join')}>
+                Enter a code
+              </button>
+            )}
+          </div>
+        </section>
       </div>
     </main>
   )

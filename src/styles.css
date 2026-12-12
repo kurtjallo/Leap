@@ -218,6 +218,14 @@ button:focus-visible {
   border-color: var(--accent-press);
 }
 
+.btn.primary:disabled,
+.pill.accent:disabled {
+  opacity: 1;
+  color: var(--muted);
+  background: var(--tile);
+  border-color: var(--line-strong);
+}
+
 .btn.soft {
   color: var(--text);
   background: var(--tile);
@@ -432,6 +440,86 @@ button:focus-visible {
   background: var(--line);
 }
 
+.field-label {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.step-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-top: -1px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-radius: 50%;
+}
+
+.choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+}
+
+.choice.recommended {
+  border-color: var(--accent-line);
+  background:
+    radial-gradient(80% 90% at 100% 0%, rgba(228, 242, 34, 0.08), transparent 70%),
+    var(--surface);
+}
+
+.choice > .btn,
+.choice > form {
+  margin-top: 10px;
+}
+
+.choice .btn:not(.primary) {
+  width: 100%;
+  background: var(--tile);
+}
+
+.choice-title {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.choice-badge {
+  align-self: flex-start;
+  margin-bottom: 4px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-radius: var(--r-pill);
+}
+
 .group-list {
   display: flex;
   flex-direction: column;
@@ -589,6 +677,96 @@ button:focus-visible {
   font-weight: 600;
 }
 
+.pill.accent {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.pill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.demo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: -16px;
+  padding: 10px 10px 10px 14px;
+  font-size: 14px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-tile);
+}
+
+.demo-banner .pill {
+  padding: 7px 12px;
+  font-size: 13px;
+}
+
+.checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-color: var(--accent-line);
+}
+
+.checklist-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.checklist ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.checklist li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.checklist li + li {
+  border-top: 1px solid var(--line);
+}
+
+.checklist li.done .row-name {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--line-strong);
+}
+
+.check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line-strong);
+}
+
+.done .check {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.check svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.4;
+}
+
 /* rows: avatar, two lines of text, optional trailing control */
 
 .rows > li + li {
@@ -680,22 +858,6 @@ button:focus-visible {
 }
 
 /* today: empty state */
-
-.hero-tile {
-  display: grid;
-  place-items: center;
-  height: 120px;
-  color: var(--accent);
-  border-radius: var(--r-tile);
-  background:
-    radial-gradient(50% 70% at 50% 50%, rgba(228, 242, 34, 0.14), transparent 70%),
-    linear-gradient(150deg, #1f1f1c, #111110);
-}
-
-.hero-tile svg {
-  width: 56px;
-  height: 56px;
-}
 
 .today .btn.primary {
   margin-top: 2px;
@@ -951,6 +1113,7 @@ button:focus-visible {
   text-align: center;
   background: var(--surface);
   border-radius: 24px 24px 0 0;
+  border-top: 1px solid var(--line);
   box-shadow: var(--shadow-lift);
   animation: sheet-up 0.35s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
@@ -982,6 +1145,7 @@ button:focus-visible {
 /* feed */
 
 .empty {
+  align-items: center;
   padding: 28px var(--inset);
   text-align: center;
   border: 1px dashed var(--line-strong);

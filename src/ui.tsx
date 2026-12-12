@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react'
 
+/** The shared demo group every new visitor can join. It rebuilds every night. */
+export const DEMO_CODE = 'LEAPUP'
+
 export function Arrow() {
   return (
     <span className="arrow" aria-hidden="true">
