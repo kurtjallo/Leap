@@ -24,7 +24,6 @@ You never pick your own dare. The database enforces it, not the UI:
 | Daily 07:00 Toronto drop (`pg_cron`) and run log | `supabase/migrations/20261210230740_daily_dare_drop.sql` |
 | Private proof-photo storage | `supabase/migrations/20261210231146_proof_photos.sql` |
 | Demo group (`LEAPUP`), nightly rebuild, dares for late joiners | `supabase/migrations/20261211000000_late_joiners_and_demo.sql` |
-| Public read-only showcase (used by the website) | `supabase/migrations/20261211001000_public_showcase.sql` |
 | Database rule tests (roll back, end in `ALL PASS`) | `supabase/tests/` |
 | Game logic: pure functions over one group snapshot | `src/game.ts` (+ `game.test.ts`) |
 | Data loading and the Realtime channel `group:<id>` | `src/lib/group.ts`, `src/useGroupSnapshot.ts` |
@@ -44,6 +43,6 @@ pnpm build        # typecheck + production build
 pnpm verify:loop  # two live players: pick lands via Realtime, cheers, rejected cheats
 ```
 
-`.env` holds the Supabase URL and publishable key (public by design; RLS protects the data). Supabase Auth must allow anonymous sign-ins.
+`.env` points at the Supabase project **Leap** (`ptfcjkscjnqxvtnqgiyu`). It holds the project URL and publishable key, which are public by design (RLS protects the data). That project starts empty: apply `supabase/migrations/` to it before running the client, and allow anonymous sign-ins in Supabase Auth for the current web client.
 
 The database is the only source of truth: the client refetches the whole snapshot on any change and never patches state itself.
